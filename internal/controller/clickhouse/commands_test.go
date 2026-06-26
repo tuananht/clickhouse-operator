@@ -312,6 +312,52 @@ var _ = Describe("commander", Ordered, Label("integration"), func() {
 	})
 
 	Describe("CleanupDatabaseReplicas", Ordered, func() {
+		It("ignores cluster rows with non-numeric database replica identifiers", func(ctx context.Context) {
+			_, conn, err := cmd.getAnyConn(ctx)
+			Expect(err).ToNot(HaveOccurred())
+
+			query := strings.Replace(
+				listStaleDatabaseReplicasQuery,
+				"clusterAllReplicas(default, system.clusters)",
+				`(
+					SELECT
+						'default' AS cluster,
+						'' AS database_shard_name,
+						'' AS database_replica_name,
+						CAST(NULL, 'Nullable(UInt8)') AS is_active
+					UNION ALL
+					SELECT
+						'default' AS cluster,
+						'0' AS database_shard_name,
+						'0' AS database_replica_name,
+						1 AS is_active
+				)`,
+				1,
+			)
+
+			rows, err := conn.Query(ctx, query, int32(0), int32(0))
+			Expect(err).ToNot(HaveOccurred())
+			defer func() {
+				_ = rows.Close()
+			}()
+
+			Expect(rows.Next()).To(BeTrue())
+
+			var (
+				database string
+				shardID  int32
+				replica  int32
+				isActive bool
+			)
+			Expect(rows.Scan(&database, &shardID, &replica, &isActive)).To(Succeed())
+			Expect(database).To(Equal("default"))
+			Expect(shardID).To(Equal(int32(0)))
+			Expect(replica).To(Equal(int32(0)))
+			Expect(isActive).To(BeTrue())
+			Expect(rows.Next()).To(BeFalse())
+			Expect(rows.Err()).ToNot(HaveOccurred())
+		})
+
 		It("should do nothing if nothing changed", func(ctx context.Context) {
 			Expect(cmd.CleanupDatabaseReplicas(ctx, cmd.log, map[v1.ClickHouseReplicaID]struct{}{})).To(Succeed())
 		})

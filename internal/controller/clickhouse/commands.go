@@ -26,18 +26,19 @@ SETTINGS
 	format_display_secrets_in_show_and_select=1`
 	listStaleDatabaseReplicasQuery = `SELECT
 	database,
-	shard_id,
-	replica_id,
+	assumeNotNull(shard_id) AS shard_id,
+	assumeNotNull(replica_id) AS replica_id,
 	sum(is_active)::Bool AS is_active
 FROM (
 	SELECT
 		cluster as database,
-		toInt32(database_shard_name) AS shard_id,
-		toInt32(database_replica_name) AS replica_id,
+		toInt32OrNull(database_shard_name) AS shard_id,
+		toInt32OrNull(database_replica_name) AS replica_id,
 		is_active
 	FROM clusterAllReplicas(default, system.clusters)
-	WHERE database_replica_name != '' AND (shard_id >= ? OR replica_id >= ?)
+	WHERE database_replica_name != ''
 )
+WHERE shard_id IS NOT NULL AND replica_id IS NOT NULL AND (shard_id >= ? OR replica_id >= ?)
 GROUP BY database, shard_id, replica_id
 SETTINGS skip_unavailable_shards=1`
 	createDefaultDatabaseQuery = `CREATE DATABASE IF NOT EXISTS default UUID ?
